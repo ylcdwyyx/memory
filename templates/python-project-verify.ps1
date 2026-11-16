@@ -24,6 +24,23 @@ if (-not (Test-Path -LiteralPath $python)) {
 
 $env:UV_CACHE_DIR = Join-Path $projectRoot ".uv-cache"
 
+# uv 解析：hook 环境（git 拉起的 pwsh）PATH 常被重建，`uv` 可能不在 PATH 上。
+# 解析不到就退回项目 venv 直跑——**绝不因为缺 uv 让语法验收静默失效**（2026-11-16
+# 实证：uv 不在 PATH 时 `& uv` 抛 CommandNotFound，wa 的 wrapper 末行 `exit $LASTEXITCODE`
+# 拿到上一条命令的 0，pre-commit 误判通过，整份 Python 验收被跳过）。
+$uvExe = (Get-Command uv -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+if (-not $uvExe) {
+    foreach ($cand in @(
+            (Join-Path $env:USERPROFILE ".local\bin\uv.exe"),
+            (Join-Path $env:LOCALAPPDATA "Programs\uv\uv.exe"),
+            "D:\uv\uv.exe", "C:\Program Files\uv\uv.exe")) {
+        if ($cand -and (Test-Path -LiteralPath $cand)) { $uvExe = $cand; break }
+    }
+}
+if (-not $uvExe) {
+    Write-Host "[verify] 未找到 uv，改用项目 venv 直接跑：" -ForegroundColor Yellow
+}
+
 # 枚举项目文件：优先 ripgrep；未安装 rg 时退回 git 索引，保证验收脚本可移植。
 function Get-RepoFiles {
     param(
@@ -60,7 +77,12 @@ function Invoke-ProjectPython {
     # PowerShell 会把调用方传入的数组实参折叠成「单个空格连接串」再绑定（2026-11-01
     # 实测，两种调用写法都复现），py_compile 会收到一个整串文件名报 No such file
     # or directory。简单函数用 $args 原样收集、@args 逐元素 splat，实测展开正常。
-    & uv run --python $python python @args
+    if ($uvExe) {
+        & $uvExe run --python $python python @args
+    }
+    else {
+        & $python @args
+    }
     if ($LASTEXITCODE -ne 0) {
         throw "命令失败（退出码 $LASTEXITCODE）：python $($args -join ' ')"
     }
