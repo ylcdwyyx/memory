@@ -45,7 +45,7 @@
 ## Git
 
 - 展开工作前检查 Git 状态与 diff；若当前目录不是 Git 仓库，先检查是否位于上级仓库内。
-- 每完成一个独立任务就 commit 并 push
+- **未提交即未完成（2026-11-28 老板定）**：任务收尾必须把本次改动落到 commit 并 push；WIP 也允许 `chore(wip): ...` 提交，不得只留工作区、stash 或快照。破坏性 Git 操作（`reset --hard` / `restore` / `clean -fd` / `pull --rebase`）前必须先跑 `python D:/py/common/repo_snapshot.py --once`；快照只是兜底，不是交付物。
 - 空项目和临时项目不强制使用 Git。项目其他未提交内容主动处理
 - 仓库装有 session hook（D:/py/common/git_hooks）时，带 Agent 尾注的提交会被自动追加 `Session:` 会话 ID，属正常现象，不要删除或修改。
 - `gh` 已登录 `ylcdwyyx` 且 `GITHUB_TOKEN` 已设置；push 报错/卡弹窗时先执行 `gh auth setup-git` 再试。
