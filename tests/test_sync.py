@@ -339,6 +339,9 @@ def test_shipped_config_tool_dir_is_ancestor_of_path(name: str) -> None:
 
     assert targets, config
     for target in targets:
+        if target.kind == "cdp":
+            # GUI 型目标没有落盘路径，path 指向执行脚本，不参与「tool_dir 是 path 祖先」的约束
+            continue
         assert target.tool_dir in target.path.parents, target.path
         if matches_platform:
             assert target.tool_dir.is_absolute(), target.path
@@ -390,5 +393,139 @@ path = "out/a.md"
         encoding="utf-8",
     )
 
+    with pytest.raises(ValueError):
+        sync_memories(config)
+
+
+class _FakeRun:
+    def __init__(self, stdout: bytes, returncode: int = 0, stderr: bytes = b"") -> None:
+        self.stdout = stdout
+        self.stderr = stderr
+        self.returncode = returncode
+        self.commands: list[list[str]] = []
+        self.inputs: list[bytes] = []
+
+    def __call__(self, command, **kwargs):  # noqa: ANN001
+        self.commands.append(list(command))
+        self.inputs.append(kwargs.get("input", b""))
+        return self
+
+
+def _cdp_config(tmp_path: Path, *, tool_dir: str = "tool", script: str = "fake.mjs") -> Path:
+    write(tmp_path / "source.md", "正文")
+    (tmp_path / "tool").mkdir(exist_ok=True)
+    write(tmp_path / script, "")
+    config = tmp_path / "config.toml"
+    config.write_text(
+        f"""
+source = "source.md"
+
+[[targets]]
+type = "cdp"
+label = "豆包"
+tool_dir = "{tool_dir}"
+script = "{script}"
+""".strip(),
+        encoding="utf-8",
+    )
+    return config
+
+
+def test_cdp_target_pipes_composed_content(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    config = _cdp_config(tmp_path)
+    fake = _FakeRun(b'{"state":"ok","action":"write","changed":true}')
+    monkeypatch.setattr(sync_module.subprocess, "run", fake)
+
+    results = sync_memories(config)
+
+    assert results[0].changed is True
+    assert results[0].error is None
+    assert fake.commands[0][0] == "node"
+    assert "--json" in fake.commands[0]
+    assert "--dry-run" not in fake.commands[0]
+    assert fake.inputs[0].decode("utf-8") == "正文\n"
+    assert "[写入] 豆包 已更新" in results[0].render_message()
+
+
+def test_cdp_dry_run_passes_flag_without_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    config = _cdp_config(tmp_path)
+    fake = _FakeRun(b'{"state":"ok","action":"dry-run","changed":true}')
+    monkeypatch.setattr(sync_module.subprocess, "run", fake)
+
+    results = sync_memories(config, dry_run=True)
+
+    assert "--dry-run" in fake.commands[0]
+    assert results[0].changed is True
+    assert "[dry-run] 豆包 将被更新" in results[0].render_message()
+
+
+def test_cdp_reports_script_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    config = _cdp_config(tmp_path)
+    fake = _FakeRun(b'{"state":"error","detail":"CDP 9339 not reachable"}')
+    monkeypatch.setattr(sync_module.subprocess, "run", fake)
+
+    results = sync_memories(config)
+
+    assert results[0].error == "CDP 9339 not reachable"
+    assert results[0].changed is False
+    assert "[失败] 豆包" in results[0].render_message()
+
+
+def test_cdp_skips_when_tool_dir_missing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    config = _cdp_config(tmp_path, tool_dir="absent")
+    fake = _FakeRun(b'{"state":"ok","changed":true}')
+    monkeypatch.setattr(sync_module.subprocess, "run", fake)
+
+    results = sync_memories(config)
+
+    assert results[0].skipped is True
+    assert fake.commands == []
+    assert "[未部署] 豆包" in results[0].render_message()
+
+
+def test_cdp_requires_script_and_tool_dir(tmp_path: Path) -> None:
+    write(tmp_path / "source.md", "正文")
+    (tmp_path / "tool").mkdir()
+    config = tmp_path / "config.toml"
+    config.write_text(
+        """
+source = "source.md"
+
+[[targets]]
+type = "cdp"
+tool_dir = "tool"
+""".strip(),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError):
+        sync_memories(config)
+
+    config.write_text(
+        """
+source = "source.md"
+
+[[targets]]
+type = "cdp"
+script = "fake.mjs"
+""".strip(),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError):
+        sync_memories(config)
+
+
+def test_unknown_target_type_raises(tmp_path: Path) -> None:
+    write(tmp_path / "source.md", "正文")
+    config = tmp_path / "config.toml"
+    config.write_text(
+        """
+source = "source.md"
+
+[[targets]]
+type = "http"
+path = "out.md"
+""".strip(),
+        encoding="utf-8",
+    )
     with pytest.raises(ValueError):
         sync_memories(config)

@@ -26,6 +26,7 @@ memory-sync-manager 通过 `memory_source.md` 统一维护多款 AI 编程工具
    - 在 WSL 中可以直接填写 Windows 风格路径（如 `C:/Users/...`），脚本会自动转换为 `/mnt/c/...`。
    - 可选字段 `tool_dir`：该工具是否「装在这台机器上」的锚点目录，不存在则跳过该目标。**默认取 `path` 的父目录**，多数工具（`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md` 这类）不用写；当目标文件位于工具内部的深层子目录时（如 `~/.trae-cn/user_rules/x.md`、`~/.accio/accounts/<id>/agents/<did>/agent-core/MEMORY.md`），必须显式指到工具根目录，这样「工具在、子目录缺失」时才允许按需创建。
    - 含反斜杠路径（如 `D:\py\...`）的全局 footer 建议用 TOML 字面量字符串 `'''...'''`，避免 `\p`、`\b` 之类被当作转义序列导致解析失败。
+   - **GUI 型目标 `type = "cdp"`**（目前只有豆包）：没有落盘文件，内容通过 `script` 指定的 Node 脚本走 CDP 填进客户端设置。此时 `path` 不需要，`script`（脚本路径）和 `tool_dir`（客户端根目录）必填；`label` 用于日志里显示目标名。正文同样按上面的 header/footer 规则合成后从 stdin 传给脚本，脚本须在 stdout 最后一行输出 `{"state":"ok","changed":bool,...}`；失败会显示 `[失败]`，不影响其它目标。
 3. 执行同步：
 
 ```bash
@@ -41,7 +42,7 @@ uv run python -m memory_sync.sync
 
 输出前缀：
 
-- `[写入]` 新建或更新；`[跳过]` 内容已是最新；`[未部署]` 工具未安装（`tool_dir` 缺失），本次不碰它；`[dry-run]` 预览结果（不落盘）。
+- `[写入]` 新建或更新；`[跳过]` 内容已是最新；`[未部署]` 工具未安装（`tool_dir` 缺失），本次不碰它；`[dry-run]` 预览结果（不落盘）；`[失败]` GUI 型目标写入失败（如客户端没开、CDP 不通），此时退出码为 2。
 
 ## 开发与测试
 

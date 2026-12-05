@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import json
 import platform
+import subprocess
 import sys
 from pathlib import Path
 from typing import Iterable, List, Optional
@@ -63,6 +65,10 @@ class TargetConfig:
     header: Optional[str] = None
     footer: Optional[str] = None
     encoding: str = "utf-8"
+    # file = 写文本文件（默认）；cdp = 调外部脚本把内容填进某个客户端的 GUI 设置
+    kind: str = "file"
+    script: Optional[Path] = None
+    label: Optional[str] = None
 
 
 @dataclasses.dataclass(slots=True)
@@ -72,23 +78,28 @@ class SyncResult:
     dry_run: bool
     created: bool
     skip_reason: Optional[str] = None
+    label: Optional[str] = None
+    error: Optional[str] = None
 
     @property
     def skipped(self) -> bool:
         return self.skip_reason is not None
 
     def render_message(self) -> str:
+        name = self.label or str(self.path)
+        if self.error:
+            return f"[失败] {name} — {self.error}"
         if self.skipped:
-            return f"[未部署] {self.path} — {self.skip_reason}"
+            return f"[未部署] {name} — {self.skip_reason}"
         if self.dry_run and self.changed:
-            return f"[dry-run] {self.path} 将被更新"
+            return f"[dry-run] {name} 将被更新"
         if self.dry_run:
-            return f"[dry-run] {self.path} 无需更新"
+            return f"[dry-run] {name} 无需更新"
         if self.created:
-            return f"[写入] {self.path} 已创建"
+            return f"[写入] {name} 已创建"
         if self.changed:
-            return f"[写入] {self.path} 已更新"
-        return f"[跳过] {self.path} 已是最新"
+            return f"[写入] {name} 已更新"
+        return f"[跳过] {name} 已是最新"
 
 
 def _ensure_trailing_newline(block: str) -> str:
@@ -151,16 +162,47 @@ def _load_config(path: Path) -> tuple[Optional[Path], bool, list[TargetConfig], 
     for idx, entry in enumerate(raw_targets, start=1):
         if not isinstance(entry, dict):
             raise ValueError(f"targets 第 {idx} 条不是合法的对象")
-        raw_path = entry.get("path")
-        if not raw_path:
-            raise ValueError(f"targets 第 {idx} 条缺少 path 字段")
+        raw_kind = entry.get("type", "file")
+        if raw_kind not in ("file", "cdp"):
+            raise ValueError(f"targets 第 {idx} 条的 type 只支持 file / cdp")
 
         header = entry.get("header")
         footer = entry.get("footer")
         encoding = entry.get("encoding", "utf-8")
+        label = entry.get("label")
+        if label is not None and not isinstance(label, str):
+            raise ValueError(f"targets 第 {idx} 条的 label 必须是字符串")
         raw_tool_dir = entry.get("tool_dir")
         if raw_tool_dir is not None and not isinstance(raw_tool_dir, str):
             raise ValueError(f"targets 第 {idx} 条的 tool_dir 必须是字符串")
+
+        if raw_kind == "cdp":
+            # GUI 型目标没有落盘文件：path 指向执行脚本，靠 tool_dir 判断客户端是否装了。
+            raw_script = entry.get("script")
+            if not raw_script:
+                raise ValueError(f"targets 第 {idx} 条 type=cdp 时缺少 script 字段")
+            if not raw_tool_dir:
+                raise ValueError(
+                    f"targets 第 {idx} 条 type=cdp 时必须显式给 tool_dir（目标客户端根目录）"
+                )
+            script_path = _resolve_path(path.parent, Path(raw_script))
+            targets.append(
+                TargetConfig(
+                    path=script_path,
+                    tool_dir=_resolve_path(path.parent, Path(raw_tool_dir)),
+                    header=header,
+                    footer=footer,
+                    encoding=encoding,
+                    kind="cdp",
+                    script=script_path,
+                    label=label,
+                )
+            )
+            continue
+
+        raw_path = entry.get("path")
+        if not raw_path:
+            raise ValueError(f"targets 第 {idx} 条缺少 path 字段")
 
         target_path = _resolve_path(path.parent, Path(raw_path))
         tool_dir = (
@@ -176,6 +218,7 @@ def _load_config(path: Path) -> tuple[Optional[Path], bool, list[TargetConfig], 
                 header=header,
                 footer=footer,
                 encoding=encoding,
+                label=label,
             )
         )
 
@@ -249,11 +292,16 @@ def _sync_single(
             dry_run=dry_run,
             created=False,
             skip_reason=f"工具不存在（{target.tool_dir} 缺失）",
+            label=target.label,
         )
 
     header = _merge_parts(global_header, target.header)
     footer = _merge_parts(target.footer, global_footer)
     new_content = _compose_content(payload, header, footer)
+
+    if target.kind == "cdp":
+        return _sync_cdp(target, new_content, dry_run)
+
     existing: Optional[str] = None
     if target.path.is_file():
         existing = target.path.read_text(encoding=target.encoding)
@@ -266,7 +314,85 @@ def _sync_single(
         target.path.write_text(new_content, encoding=target.encoding)
 
     return SyncResult(
-        path=target.path, changed=changed, dry_run=dry_run, created=created
+        path=target.path,
+        changed=changed,
+        dry_run=dry_run,
+        created=created,
+        label=target.label,
+    )
+
+
+def _sync_cdp(target: TargetConfig, content: str, dry_run: bool) -> SyncResult:
+    """把内容通过外部脚本填进客户端 GUI（目前只有豆包的「工作任务偏好指令」）。
+
+    脚本约定：内容走 stdin，stdout 最后一行是 JSON
+    {"state":"ok","action":"write|unchanged|read|dry-run","changed":bool,...}。
+    """
+    if target.script is None or not target.script.is_file():
+        return SyncResult(
+            path=target.path,
+            changed=False,
+            dry_run=dry_run,
+            created=False,
+            label=target.label,
+            error=f"脚本不存在（{target.script}）",
+        )
+
+    command = ["node", str(target.script), "--json"]
+    if dry_run:
+        command.append("--dry-run")
+
+    try:
+        proc = subprocess.run(
+            command,
+            input=content.encode("utf-8"),
+            capture_output=True,
+            timeout=180,
+            check=False,
+        )
+    except FileNotFoundError:
+        return SyncResult(
+            path=target.path, changed=False, dry_run=dry_run, created=False,
+            label=target.label, error="找不到 node 可执行文件",
+        )
+    except subprocess.TimeoutExpired:
+        return SyncResult(
+            path=target.path, changed=False, dry_run=dry_run, created=False,
+            label=target.label, error="调用超时（180s）",
+        )
+
+    stdout = proc.stdout.decode("utf-8", "replace").strip()
+    stderr = proc.stderr.decode("utf-8", "replace").strip()
+
+    payload = None
+    for line in reversed(stdout.splitlines()):
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            payload = json.loads(line)
+            break
+        except ValueError:
+            continue
+
+    if payload is None:
+        detail = stderr or stdout or f"脚本退出码 {proc.returncode}"
+        return SyncResult(
+            path=target.path, changed=False, dry_run=dry_run, created=False,
+            label=target.label, error=detail,
+        )
+    if payload.get("state") != "ok":
+        return SyncResult(
+            path=target.path, changed=False, dry_run=dry_run, created=False,
+            label=target.label, error=str(payload.get("detail") or "未知错误"),
+        )
+
+    return SyncResult(
+        path=target.path,
+        changed=bool(payload.get("changed")),
+        dry_run=dry_run,
+        created=False,
+        label=target.label,
     )
 
 
@@ -346,11 +472,12 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
         return 2
 
     for result in results:
-        message = result.render_message()
-        if args.quiet and not result.changed:
+        if args.quiet and not result.changed and not result.error:
             continue
-        print(message)
+        print(result.render_message())
 
+    if any(result.error for result in results):
+        return 2
     if any(result.changed for result in results):
         return 1 if args.dry_run else 0
     return 0

@@ -2,13 +2,13 @@
 # 目录不存在 → 整个目标跳过，既不写文件也不替它建目录（避免在新机器上留下空壳配置目录）。
 # 默认取 path 的父目录；当目标文件位于工具内部的深层子目录时，需显式指到工具根目录，
 # 这样「工具在、子目录缺失」时才允许按需创建（见 trae cn / accio work / qwenwork / opensquilla）。
-# 豆包（magpie-doubao-work 桌面版）刻意没有 target：
-#   - 全局规则没有可写的文件入口。Preferences（40 个顶层键）、saman 设置、
-#     .doubao/agent_mode/workspace 下均无 prompt / instruction / persona 之类的
-#     键或文件；客户端只认应用内设置与偏好通道。
-#   - 不要为了凑齐工具给它注册假路径（如 workspace/AGENTS.md），它不读，
-#     只会让「同步成功」变成假象。
-#   - 豆包发起的 Git 提交统一用 trailer：Agent: Doubao（2026-12-05 起，D:\py\agent）。
+# 豆包（magpie-doubao-work 桌面版）走 type = "cdp"：
+#   - 全局规则没有可写的文件入口，只在客户端 GUI 里：设置 → 工作模式设置 → 个性化
+#     → 「工作任务偏好指令」（上限 10000 字符，账号级生效）。
+#   - 由 D:\py\agent\scripts\doubao_preference.mjs 通过 CDP(9339) 打开设置弹窗、
+#     填 textarea、点保存，再重开复核；不碰账号/订阅/外观等其它设置。
+#   - 客户端没开或 CDP 端口不通时该目标报 [失败]，其余目标照常写，不会伪造成功。
+#   - 不要再为它注册假路径（如 workspace/AGENTS.md），客户端不读。
 source = "memory_source.md"
 
 # 配置级全局 footer：追加到每个目标文件末尾（目标专属 footer 在前，全局在后）。
@@ -203,4 +203,16 @@ Copilot 自定义指令的改动不会立即在活动会话生效，需退出后
 Git 提交规则:
 - 创建 Git 提交时，提交信息末尾必须添加：Agent: Copilot
 - 示例：git commit -m "修复同步逻辑" --trailer "Agent: Copilot"
+"""
+
+[[targets]]
+name = "doubao"
+type = "cdp"
+label = "豆包 工作任务偏好指令"
+tool_dir = "C:/Users/lenovo/AppData/Local/magpie-doubao-work"
+script = "D:/py/agent/scripts/doubao_preference.mjs"
+footer = """
+Git 提交规则:
+- 创建 Git 提交时，提交信息末尾必须添加：Agent: Doubao
+- 示例：git commit -m "修复同步逻辑" --trailer "Agent: Doubao"
 """
