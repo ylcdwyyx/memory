@@ -2,6 +2,13 @@
 # 目录不存在 → 整个目标跳过，既不写文件也不替它建目录（避免在新机器上留下空壳配置目录）。
 # 默认取 path 的父目录；当目标文件位于工具内部的深层子目录时，需显式指到工具根目录，
 # 这样「工具在、子目录缺失」时才允许按需创建（见 trae cn / accio work / qwenwork / opensquilla）。
+# 豆包（magpie-doubao-work 桌面版）刻意没有 target：
+#   - 全局规则没有可写的文件入口。Preferences（40 个顶层键）、saman 设置、
+#     .doubao/agent_mode/workspace 下均无 prompt / instruction / persona 之类的
+#     键或文件；客户端只认应用内设置与偏好通道。
+#   - 不要为了凑齐工具给它注册假路径（如 workspace/AGENTS.md），它不读，
+#     只会让「同步成功」变成假象。
+#   - 豆包发起的 Git 提交统一用 trailer：Agent: Doubao（2026-12-05 起，D:\py\agent）。
 source = "memory_source.md"
 
 # 配置级全局 footer：追加到每个目标文件末尾（目标专属 footer 在前，全局在后）。
