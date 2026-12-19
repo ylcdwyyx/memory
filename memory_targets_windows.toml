@@ -206,6 +206,29 @@ Git 提交规则:
 """
 
 [[targets]]
+name = "simpleegg"
+path = "C:/Users/lenovo/AppData/Roaming/SimpleEgg Preview/data/AGENTS.md"
+tool_dir = "C:/Users/lenovo/AppData/Roaming/SimpleEgg Preview"
+footer = """
+SimpleEgg Alpha（dsh 内核）用户全局指令位于 DSH_HOME/AGENTS.md（本机 DSH_HOME=%APPDATA%/SimpleEgg Preview/data），
+同时会读取 DSH_AGENTS_HOME/AGENTS.md（data/agents/AGENTS.md）；技能目录为 data/agents/skills（逐 skill 链接到 ~/.agents/skills）。
+Git 提交规则:
+- 创建 Git 提交时，提交信息末尾必须添加：Agent: SimpleEgg
+- 示例：git commit -m "修复同步逻辑" --trailer "Agent: SimpleEgg"
+"""
+
+[[targets]]
+name = "simpleegg beta"
+path = "C:/Users/lenovo/AppData/Roaming/@openegg/desktop-beta/opensquilla/workspace/AGENTS.md"
+tool_dir = "C:/Users/lenovo/AppData/Roaming/@openegg"
+footer = """
+SimpleEgg Beta 基于 OpenSquilla v2.15.2，工作区根目录为 %APPDATA%/@openegg/desktop-beta/opensquilla/workspace。
+Git 提交规则:
+- 创建 Git 提交时，提交信息末尾必须添加：Agent: SimpleEgg Beta
+- 示例：git commit -m "修复同步逻辑" --trailer "Agent: SimpleEgg Beta"
+"""
+
+[[targets]]
 name = "doubao"
 type = "cdp"
 label = "豆包 工作任务偏好指令"
