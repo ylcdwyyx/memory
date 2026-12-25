@@ -43,8 +43,6 @@
 - 涉及本机环境、工具链、本地代理链路（llm_guard/sensenova/zen）、dsh 配置等问题时，先查共享知识库（Windows: `D:/py/knowledge/`，macOS: `~/py/knowledge/`；一主题一文件、结论先行）再动手，避免重复踩坑。
 - 产生跨工具有用的排查结论或坑位规避时，提炼为条目写入该库并更新其 README 索引；单工具专属行为不入库，写入本工具专属规则即可。
 - 入库内容敏感度控制在 P3/低 P2（分级见库内 data-sensitivity-levels.md），不入密钥、内部系统细节与真实 PII。
-- **业务知识分工（2026-12-24 整理）**：业务规则/客户口径/流程 → 业务知识库 `D:\py\knowledge_base`（唯一事实源，价格数字只写查母表/JSON 路径）；跨渠道报价口径正文放 `D:\py\.agents\shared-sales-reply\references\shared-quoting.md`，各 skill 只留一句硬规则 + 该路径指针，不复制全文；跨工具技术踩坑/排障结论 → `D:\py\knowledge`；执行流程/脚本用法 → 对应 skill。已互链的内容不要重复写第三份。
-- **业务知识默认零分类捕获（2026-12-24 老板定）**：老板说「记一下」「记到知识库」或遇到业务规则/客户口径时，**不要思考该放哪**，统一先 `uv run python D:\py\knowledge_base\remember.py "<内容>" [--source xx]` 追加进 `D:\py\knowledge_base\00_raw\inbox.md`，后续整理再按 CONVENTIONS 归位；只有工具/代码坑位直接写 `D:\py\knowledge`，执行流程仍改对应 skill。
 
 ## Git
 
@@ -85,7 +83,7 @@
 
 ## 记忆与规则维护
 
-- **用户说「记住」「记录一下」时，不要写进 Agent 自己私有的记忆库**（如 ZCode 的 `~/.zcode/cli/memories/`、WorkBuddy 的 `~/.workbuddy-ai/`）——那是单机单工具私有，换 agent 或换机器就丢。按内容归属落到**随项目走、可提交的文件**（**业务知识不用当场分类**：直接 `remember.py` 进 `D:\py\knowledge_base\00_raw\inbox.md`，整理时再归位），并在总结里说明写到了哪：项目约定/流程 → 项目根 `AGENTS.md`（或项目既有指令文件）；可复用操作流程 → skill（沉淀规则见 skill-improve-rule）；跨项目工具链坑位与结论 → 共享知识库；跨工具共有 Agent 规则 → 本文件 `memory_source.md` 并执行同步。
+- **用户说「记住」「记录一下」时，不要写进 Agent 自己私有的记忆库**（如 ZCode 的 `~/.zcode/cli/memories/`、WorkBuddy 的 `~/.workbuddy-ai/`）——那是单机单工具私有，换 agent 或换机器就丢。按内容归属落到**随项目走、可提交的文件**，并在总结里说明写到了哪：项目约定/流程 → 项目根 `AGENTS.md`（或项目既有指令文件）；可复用操作流程 → skill（沉淀规则见 skill-improve-rule）；跨项目工具链坑位与结论 → 共享知识库；跨工具共有 Agent 规则 → 本文件 `memory_source.md` 并执行同步。
 - 各 AI 工具的用户级记忆文件（如 `~/.workbuddy-ai/MEMORY.md`）由 memory-sync-manager（Windows: `D:/py/memory`，macOS: `~/py/memory`）从 `memory_source.md` 生成，再叠加配置级与目标级的 `header`/`footer`。**要改共有规则就改 `memory_source.md` 并执行 `uv run python -m memory_sync.sync`**；直接改各工具的记忆文件会在下次同步时被覆盖。
 - 项目专属约定写项目内的记忆文件；跨工具通用的坑位与结论写共享知识库（Windows: `D:/py/knowledge/`，macOS: `~/py/knowledge/`）。
 - **进入项目先读 `<项目>/.agents/RECENT.md`**（存在时）：里面有近 14 天提交、工作区是否干净、其他 agent 开过哪些会话。它由 `D:/py/agent/scripts/recent_work.py` 自动生成，**不要手改**；生成时间超过 3 天或与 git 状态不符时先跑 `python D:/py/agent/scripts/recent_work.py <项目路径>` 刷新再读。它只提供线索，查原话仍走 `search_sessions.py`。
